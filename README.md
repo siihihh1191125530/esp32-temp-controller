@@ -74,7 +74,7 @@ ESP-NOW 只传 32 字节的温度帧，**不承载 IP**，所以控制板没法�
 
 | 现象 / 日志 | 含义 | 怎么办 |
 |---|---|---|
-| `检测板WiFi退出STOPPING，第N次超时` | 断开或切信道 5 秒内没完成，本次配网作废 | 已修（见下）；若再现，看日志里的 `disconnect=` `scan_stop=` `set_channel=` 三项 |
+| `检测板WiFi退出STOPPING，第N次超时` | 断开或切信道 5 秒内没完成，本次配网作废 | 看日志里的 `disconnect=` `scan_stop=` `set_channel=` 三项定位卡在哪一步 |
 | `新网络未能稳定连接，已恢复旧配置` | 90 秒内没连上新网络 | 查密码、确认是 2.4G、看信号 |
 | 手机连上热点但页面打不开 | 地址用了 `.local` 或输错 | 改用 `http://192.168.4.1/wifi` |
 | 控制板收不到温度 | 两块板不同信道/不同网络 | 两块配到同一个 2.4G 网络 |
@@ -87,41 +87,6 @@ boot=... seq=... send=... accepted=... rejected=... wifiState=1 lastWifiError=0 
 ```
 
 `wifiState`：0=连接中，1=已连接，2=停止中，3=备用。健康的板子长期是 `1`、`lastWifiError=0`。
-
----
-
-## 2026-11-27 改动记录
-
-### 1. 备用热点改为开放网络（无密码）
-
-- 文件：`controller_node/network_portal.h`、`sensor_node/network_portal.h`（两份内容一致）
-- `WiFi.softAP(name, nullptr, channel)` → `WIFI_AUTH_OPEN`
-- 删掉 `apPassword_` 成员和随机口令生成；启动时顺带删除 NVS 里遗留的 `ap-pass`
-- 页面文案同步为“备用热点为开放网络，无需密码”
-
-**代价**：页面本身没有登录认证，开放热点意味着附近设备连上就能改配网。只在可信现场使用。
-
-### 2. 修掉“首次配网必然失败”
-
-- 文件：两个 `.ino`
-- 原因：板子本来就没连任何网络，`esp_wifi_disconnect()` / `esp_wifi_scan_stop()` 会返回 `ESP_FAIL(-1)`。原代码把它当致命错误直接 `return`，于是每 100ms 卡在同一步，5 秒后超时并把换网请求作废。
-- 症状：`第1次超时，最后错误=-1`，配网永远不成功。**只在板子当前未连接任何网络时出现**，也就是首次配网或换路由器之后。
-- 改法：不再用这两个返回码做流程控制，改为以 `stationDisconnected()`（是否确实无关联）为准。
-
-### 3. 切信道按实际信道判断
-
-- 原因：目标信道就是 1 号，而板子本来就在 1 号信道，`esp_wifi_set_channel(1)` 仍可能返回 `ESP_FAIL`，原代码据此认为“没成功”，继续空等到超时。
-- 改法：`set_channel` 失败但 `WiFi.channel()` 已经等于目标信道时，视为成功继续往下走。
-
-### 4. 超时日志增强
-
-现在会打出三步各自的返回码，便于定位：
-
-```
-检测板WiFi退出STOPPING，第1次超时 | disconnect=-1 scan_stop=0 set_channel=-1 | last=-1 sta=6 ch=1
-```
-
-`sta`：6=未连接、3=已连接；`ch`：当前无线信道。
 
 ---
 
